@@ -10,6 +10,7 @@ CERT_EXPORT_GID=${CERT_EXPORT_GID:-}
 CERT_EXPORT_PUBLIC_MODE=${CERT_EXPORT_PUBLIC_MODE:-0644}
 CERT_EXPORT_PRIVATE_MODE=${CERT_EXPORT_PRIVATE_MODE:-0640}
 CERT_EXPORT_DEPLOY_MARKER=${CERT_EXPORT_DEPLOY_MARKER:-.oci-dns-certbot-deployed}
+CERTBOT_DEPLOY_STATUS_FILE=${CERTBOT_DEPLOY_STATUS_FILE:-}
 
 require_simple_filename() {
   local value="$1"
@@ -46,9 +47,13 @@ TEMP_FILES=()
 cleanup_temp_files() {
   local temporary_file
 
-  for temporary_file in "${TEMP_FILES[@]}"; do
-    [[ -n "$temporary_file" ]] && rm -f -- "$temporary_file"
+  for temporary_file in "${TEMP_FILES[@]:-}"; do
+    if [[ -n "$temporary_file" ]]; then
+      rm -f -- "$temporary_file"
+    fi
   done
+
+  return 0
 }
 
 trap cleanup_temp_files EXIT
@@ -133,3 +138,15 @@ printf 'renewed_at=%s\nrenewed_lineage=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$
 chmod 0600 "$MARKER_TEMP"
 mv -f -- "$MARKER_TEMP" "$MARKER_TARGET"
 TEMP_FILES=()
+
+# The entrypoint creates this per-invocation file before invoking Certbot.  It
+# distinguishes a deploy that happened in this run from an older marker that
+# may still be waiting for the host-side reload helper.
+if [[ -n "$CERTBOT_DEPLOY_STATUS_FILE" ]]; then
+  STATUS_TEMP=$(mktemp "${CERTBOT_DEPLOY_STATUS_FILE}.tmp.XXXXXX")
+  TEMP_FILES+=("$STATUS_TEMP")
+  printf 'exported_at=%s\nrenewed_lineage=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${RENEWED_LINEAGE:-}" > "$STATUS_TEMP"
+  chmod 0600 "$STATUS_TEMP"
+  mv -f -- "$STATUS_TEMP" "$CERTBOT_DEPLOY_STATUS_FILE"
+  TEMP_FILES=()
+fi

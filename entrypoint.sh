@@ -15,6 +15,13 @@ CERT_EXPORT_PATH=${CERT_EXPORT_PATH:-/export}
 
 mkdir -p "$CERTBOT_CONFIG_DIR" "$CERTBOT_WORK_DIR" "$CERTBOT_LOG_DIR"
 
+# deploy.sh writes this run-specific status file only after the exported pair
+# and its marker exist.  Do not infer deployment from Certbot's exit status or
+# from a marker left by an earlier invocation.
+DEPLOY_STATUS_FILE="${CERTBOT_WORK_DIR}/.oci-dns-certbot-deploy-${$}.status"
+rm -f -- "$DEPLOY_STATUS_FILE"
+export CERTBOT_DEPLOY_STATUS_FILE="$DEPLOY_STATUS_FILE"
+
 if [[ -d "$CERT_EXPORT_PATH" ]]; then
   export CERT_EXPORT_PATH
 fi
@@ -122,14 +129,28 @@ EXIT_CODE=$?
 
 if [[ $EXIT_CODE -eq 0 ]]; then
   echo ""
-  echo "Certificates stored inside the container at: ${CERTBOT_CONFIG_DIR}/live/${PRIMARY_DOMAIN}"
-  echo "Remember this directory maps to the host path you mounted to ${CERTBOT_CONFIG_DIR}."
-  if [[ "${CERT_EXPORT_ENABLED:-true}" == "true" ]]; then
+  FULLCHAIN_PATH="${CERTBOT_CONFIG_DIR}/live/${PRIMARY_DOMAIN}/fullchain.pem"
+  PRIVKEY_PATH="${CERTBOT_CONFIG_DIR}/live/${PRIMARY_DOMAIN}/privkey.pem"
+
+  if [[ "${CERTBOT_DRY_RUN:-false}" == "true" ]]; then
+    echo "Certbot dry-run completed successfully; no staging certificate was stored."
+  elif [[ -s "$FULLCHAIN_PATH" && -s "$PRIVKEY_PATH" ]]; then
+    echo "Certificate material is available inside the container at: ${CERTBOT_CONFIG_DIR}/live/${PRIMARY_DOMAIN}"
+    echo "This directory maps to the host path you mounted to ${CERTBOT_CONFIG_DIR}."
+  else
+    echo "Certbot completed successfully, but no certificate files are present at: ${CERTBOT_CONFIG_DIR}/live/${PRIMARY_DOMAIN}"
+  fi
+
+  if [[ -f "$DEPLOY_STATUS_FILE" ]]; then
     PUBLIC_NAME=${CERT_EXPORT_PUBLIC_NAME:-public.crt}
     PRIVATE_NAME=${CERT_EXPORT_PRIVATE_NAME:-private.key}
-    echo "Deploy hook copied the files inside the container to: ${CERT_EXPORT_PATH:-/export}/${PUBLIC_NAME} and ${CERT_EXPORT_PATH:-/export}/${PRIVATE_NAME}"
+    echo "Deploy hook exported certificate files to: ${CERT_EXPORT_PATH:-/export}/${PUBLIC_NAME} and ${CERT_EXPORT_PATH:-/export}/${PRIVATE_NAME}"
     echo "Those paths align with the host directory you mounted to ${CERT_EXPORT_PATH:-/export}."
+  elif [[ "${CERT_EXPORT_ENABLED:-true}" == "true" ]]; then
+    echo "No certificate export was performed in this run."
   fi
 fi
+
+rm -f -- "$DEPLOY_STATUS_FILE"
 
 exit $EXIT_CODE
