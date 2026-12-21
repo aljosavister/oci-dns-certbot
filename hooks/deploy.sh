@@ -150,3 +150,8 @@ if [[ -n "$CERTBOT_DEPLOY_STATUS_FILE" ]]; then
   mv -f -- "$STATUS_TEMP" "$CERTBOT_DEPLOY_STATUS_FILE"
   TEMP_FILES=()
 fi
+
+echo "[deploy] Exported certificate to $PUBLIC_TARGET and private key to $PRIVATE_TARGET."
+if [[ -n "${CERTBOT_PROGRESS_FILE:-}" ]]; then
+  printf '%s\n' 'Certificate export finished; waiting for Certbot to finish.' > "$CERTBOT_PROGRESS_FILE"
+fi

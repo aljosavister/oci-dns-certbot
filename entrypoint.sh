@@ -21,6 +21,23 @@ mkdir -p "$CERTBOT_CONFIG_DIR" "$CERTBOT_WORK_DIR" "$CERTBOT_LOG_DIR"
 DEPLOY_STATUS_FILE="${CERTBOT_WORK_DIR}/.oci-dns-certbot-deploy-${$}.status"
 rm -f -- "$DEPLOY_STATUS_FILE"
 export CERTBOT_DEPLOY_STATUS_FILE="$DEPLOY_STATUS_FILE"
+PROGRESS_FILE="${DEPLOY_STATUS_FILE}.progress"
+export CERTBOT_PROGRESS_FILE="$PROGRESS_FILE"
+PROGRESS_PID=
+
+stop_progress() {
+  if [[ -n "$PROGRESS_PID" ]]; then
+    kill "$PROGRESS_PID" 2>/dev/null || true
+    wait "$PROGRESS_PID" 2>/dev/null || true
+    PROGRESS_PID=
+  fi
+}
+
+cleanup_run() {
+  stop_progress
+  rm -f -- "$DEPLOY_STATUS_FILE" "$PROGRESS_FILE"
+}
+trap cleanup_run EXIT
 
 if [[ -d "$CERT_EXPORT_PATH" ]]; then
   export CERT_EXPORT_PATH
@@ -124,8 +141,33 @@ fi
 
 CMD+=("${DOMAIN_FLAGS[@]}")
 
-"${CMD[@]}"
-EXIT_CODE=$?
+PROGRESS_INTERVAL=${CERTBOT_PROGRESS_INTERVAL_SECONDS:-30}
+if [[ ! "$PROGRESS_INTERVAL" =~ ^[1-9][0-9]*$ ]]; then
+  echo "CERTBOT_PROGRESS_INTERVAL_SECONDS must be a positive integer" >&2
+  exit 1
+fi
+
+report_progress() {
+  local timer_pid= phase
+  trap 'if [[ -n "$timer_pid" ]]; then kill "$timer_pid" 2>/dev/null || true; fi; exit 0' TERM INT
+  while true; do
+    sleep "$PROGRESS_INTERVAL" &
+    timer_pid=$!
+    wait "$timer_pid" || return 0
+    timer_pid=
+    phase=$(cat "$PROGRESS_FILE" 2>/dev/null) || phase=
+    echo "[progress] ${SECONDS}s elapsed: ${phase:-Certbot is running; waiting for its next result.}" >&2
+  done
+}
+
+SECONDS=0
+echo "[run] Starting Certbot for ${DOMAINS[*]}; progress every ${PROGRESS_INTERVAL}s."
+printf '%s\n' 'Requesting/checking certificate with Certbot.' > "$PROGRESS_FILE"
+report_progress &
+PROGRESS_PID=$!
+EXIT_CODE=0
+"${CMD[@]}" || EXIT_CODE=$?
+stop_progress
 
 if [[ $EXIT_CODE -eq 0 ]]; then
   echo ""
@@ -149,8 +191,9 @@ if [[ $EXIT_CODE -eq 0 ]]; then
   elif [[ "${CERT_EXPORT_ENABLED:-true}" == "true" ]]; then
     echo "No certificate export was performed in this run."
   fi
+  echo "[run] Completed successfully in ${SECONDS}s."
+else
+  echo "[run] FAILED after ${SECONDS}s (Certbot exit code $EXIT_CODE). Check ${CERTBOT_LOG_DIR}/letsencrypt.log for details." >&2
 fi
-
-rm -f -- "$DEPLOY_STATUS_FILE"
 
 exit $EXIT_CODE

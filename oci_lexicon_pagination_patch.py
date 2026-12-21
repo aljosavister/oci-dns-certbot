@@ -8,6 +8,8 @@ array, so only GET responses are paginated and their items are combined.
 
 from __future__ import annotations
 
+import math
+import os
 from typing import Any
 
 import requests
@@ -40,6 +42,12 @@ def _request(
 ) -> Any:
     """Issue OCI requests without replaying mutations as paginated reads."""
     method = action.upper()
+    try:
+        timeout = float(os.environ.get("OCI_REQUEST_TIMEOUT_SECONDS", "60"))
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError
+    except ValueError as exc:
+        raise LexiconError("OCI_REQUEST_TIMEOUT_SECONDS must be a positive finite number") from exc
     if not data and method != "DELETE":
         data = {}
 
@@ -53,6 +61,7 @@ def _request(
         params=params,
         auth=self._signer,
         json=data if data else None,
+        timeout=timeout,
     )
     response.raise_for_status()
 
@@ -67,7 +76,11 @@ def _request(
         return results
 
     next_page = response.headers.get("opc-next-page")
+    seen_pages: set[str] = set()
     while next_page:
+        if next_page in seen_pages:
+            raise LexiconError("OCI pagination repeated a page token; refusing to loop forever")
+        seen_pages.add(next_page)
         page_params = dict(params)
         page_params["page"] = next_page
         response = requests.request(
@@ -76,6 +89,7 @@ def _request(
             params=page_params,
             auth=self._signer,
             json=data if data else None,
+            timeout=timeout,
         )
         response.raise_for_status()
         if not response.content:

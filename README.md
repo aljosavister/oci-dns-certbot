@@ -54,6 +54,8 @@ Run `bash -n entrypoint.sh hooks/*.sh scripts/*.sh podman/oci-dns-certbot-post-r
 2. Provide mock secrets and run `CERTBOT_DRY_RUN=true ./scripts/run-once.sh` to test DNS validation. Set `CERTBOT_RUN_DEPLOY_HOOKS=true` only when testing the export/deploy hook.
 3. For integration tests, point to a staging OCI DNS zone and Let’s Encrypt staging by setting `CERTBOT_STAGING=true`.
 
+Run the shell tests with `bash tests/test_entrypoint_messages.sh`. With the Dockerfile's Python dependencies installed, run the Python tests with `PYTHONPATH=. python -m unittest discover -s tests -p 'test_*.py'`.
+
 ## Automation artifacts
 The `podman/oci-dns-certbot-renew.{service,timer}` files are templates for systemd-based scheduling. When you modify CLI flags or add new env vars, mirror the changes here so users who copy these units stay up to date.
 
