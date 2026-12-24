@@ -86,6 +86,18 @@ The deploy hook writes `CERT_EXPORT_DEPLOY_MARKER` only after both exported file
 When using the direct `podman run` or `docker run` examples, invoke `oci-dns-certbot-post-renew.sh` on the host afterwards if you configure a host post-renew command. The supplied systemd service and `scripts/run-once.sh` do this automatically.
 This container runs as a short-lived job: it issues/renews certificates, copies files into the mounted directories, then exits. Schedule it via systemd/cron (see below) to check daily—Certbot skips work when certificates are still valid.
 
+Each DNS challenge includes a propagation wait before validation. Runs with several challenges can take several minutes. Progress messages show the current phase and elapsed time. The final report includes the run result, duration, certificate location, and export status.
+
+Configure timing through the environment file:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CERTBOT_MANUAL_PROPAGATION_SECONDS` | `60` | DNS propagation wait per challenge. The example configuration uses `90`. |
+| `CERTBOT_PROGRESS_INTERVAL_SECONDS` | `30` | Interval between console progress messages, in seconds. Must be a positive integer. |
+| `OCI_REQUEST_TIMEOUT_SECONDS` | `60` | Connect/read timeout per OCI HTTP request, in seconds. Must be a positive finite number. |
+
+The request timeout applies to individual network operations. Total run time also includes DNS propagation and certificate validation. Detailed Certbot logs are stored at `/var/log/letsencrypt/letsencrypt.log` inside the container.
+
 ## Automation
 - `podman/oci-dns-certbot-renew.service` and `.timer` show how to schedule daily renewals via systemd.
 - On Oracle Linux and other RHEL-style hosts, copy the sample unit files from `podman/oci-dns-certbot-renew.service` and `podman/oci-dns-certbot-renew.timer`, then create matching units under `/etc/systemd/system`:
